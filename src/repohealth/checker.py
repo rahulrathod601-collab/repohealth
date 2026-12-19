@@ -255,8 +255,48 @@ def _check_security_policy(root: Path) -> CheckResult:
     )
 
 
-def check_repository(repo_path: str | Path) -> HealthReport:
-    """Run all health checks against the given repository directory."""
+def _check_extended_file(root: Path, key: str, title: str,
+                         candidates: Iterable[str], recommendation: str) -> CheckResult:
+    path = next((root / name for name in candidates
+                 if (root / name).is_file() and (root / name).stat().st_size > 0), None)
+    return CheckResult(
+        key=key, title=title, passed=path is not None, weight=5,
+        details=f"Found {path.relative_to(root)}." if path else f"No {title.lower()} found.",
+        recommendation="" if path else recommendation,
+    )
+
+
+def _extended_checks(root: Path) -> list[CheckResult]:
+    issue_dir = root / ".github" / "ISSUE_TEMPLATE"
+    issue_templates = [
+        str(p.relative_to(root)) for p in _has_matching_files(issue_dir, (".md", ".yml", ".yaml"))
+        if p.name.lower() not in ("config.yml", "config.yaml")
+    ]
+    pr_dir = root / ".github" / "PULL_REQUEST_TEMPLATE"
+    pr_templates = [str(p.relative_to(root)) for p in _has_matching_files(pr_dir, (".md",))]
+    return [
+        _check_extended_file(root, "changelog", "Changelog",
+            ("CHANGELOG.md", "CHANGELOG.rst", "CHANGELOG", "CHANGES.md"),
+            "Add a changelog describing releases and noteworthy changes."),
+        _check_extended_file(root, "codeowners", "Code owners",
+            (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"),
+            "Document ownership and review responsibilities in CODEOWNERS."),
+        _check_extended_file(root, "issue_templates", "Issue templates",
+            (".github/ISSUE_TEMPLATE.md", "ISSUE_TEMPLATE.md", "docs/ISSUE_TEMPLATE.md", *issue_templates),
+            "Add a bug report or feature request template."),
+        _check_extended_file(root, "pr_templates", "Pull request templates",
+            (".github/PULL_REQUEST_TEMPLATE.md", "PULL_REQUEST_TEMPLATE.md", "docs/PULL_REQUEST_TEMPLATE.md", *pr_templates),
+            "Add a PR template with testing and review guidance."),
+        _check_extended_file(root, "dependencies", "Dependency or lock files",
+            ("requirements.txt", "requirements-dev.txt", "uv.lock", "poetry.lock", "Pipfile.lock",
+             "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "Cargo.lock", "go.sum",
+             "Gemfile.lock", "composer.lock"),
+            "Document dependencies or commit the appropriate lockfile when applicable."),
+    ]
+
+
+def check_repository(repo_path: str | Path, *, extended: bool = False) -> HealthReport:
+    """Run core checks, with optional maintainer-readiness checks."""
     root = Path(repo_path).expanduser().resolve()
     if not root.exists() or not root.is_dir():
         raise FileNotFoundError(f"Repository directory not found: {root}")
@@ -271,6 +311,9 @@ def check_repository(repo_path: str | Path) -> HealthReport:
         _check_packaging(root),
         _check_security_policy(root),
     ]
+
+    if extended:
+        checks.extend(_extended_checks(root))
 
     score = sum(c.weight for c in checks if c.passed)
     max_score = sum(c.weight for c in checks)

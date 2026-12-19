@@ -1,5 +1,9 @@
 # repohealth
 
+[![CI](https://github.com/rahulrathod601-collab/repohealth/actions/workflows/ci.yml/badge.svg)](https://github.com/rahulrathod601-collab/repohealth/actions/workflows/ci.yml)
+![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 **Zero-dependency CLI tool to audit open-source repository health, documentation, and CI readiness.**
 
 `repohealth` inspects any local repository directory, scores it out of 100 across 8 core maintainer best practices, and outputs human-readable text, Markdown tables, or JSON—making it easy to plug directly into GitHub Actions and release workflows.
@@ -16,7 +20,7 @@
 Run directly without installing:
 
 ```bash
-git clone https://github.com/<your-username>/repohealth.git
+git clone https://github.com/rahulrathod601-collab/repohealth.git
 cd repohealth
 PYTHONPATH=src python3 -m repohealth .
 ```
@@ -44,6 +48,15 @@ repohealth . --format json
 repohealth . --min-score 80
 ```
 
+## Extended audit (new in 0.2)
+
+```bash
+repohealth . --extended --format markdown
+repohealth . --extended --min-score 100
+```
+
+The default audit remains unchanged (8 checks, 100 points). Extended mode adds five 5-point checks for a total of 125 points. The percentage and `--min-score` still use the 0–100 scale. Extended checks look for non-empty CHANGELOG, CODEOWNERS, issue and PR templates, and dependency or lock files. These are presence checks, not a full security or quality assessment. Extended mode is optional for repositories where these files are not applicable.
+
 ## What It Checks
 
 | Check | Weight | What It Verifies |
@@ -63,9 +76,18 @@ repohealth . --min-score 80
 python3 -m unittest discover -s tests -v
 ```
 
+For development coverage and packaging checks (optional tools, no runtime dependencies):
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m coverage run --source=repohealth -m unittest discover -s tests -v
+python -m coverage report
+python -m build
+```
+
 ## GitHub Actions Integration
 
-This repository runs both unit tests and `repohealth . --min-score 100` on every push and pull request. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for a copy-paste workflow.
+CI runs the unit tests and core and extended self-checks, verifies coverage, and builds and installs the package on pushes to main and pull requests. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for a copy-paste workflow.
 
 ## Contributing
 

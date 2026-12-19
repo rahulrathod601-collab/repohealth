@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from contextlib import redirect_stderr, redirect_stdout
+import io
 from pathlib import Path
 import sys
 import tempfile
@@ -69,8 +71,9 @@ class TestRepoHealth(unittest.TestCase):
             self.assertIn("100.0%", md)
 
     def test_missing_directory_raises(self) -> None:
-        with self.assertRaises(FileNotFoundError):
-            check_repository("/nonexistent/path/for/repohealth")
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(FileNotFoundError):
+                check_repository(Path(tmp) / "missing")
 
     def test_cli_min_score_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -83,6 +86,65 @@ class TestRepoHealth(unittest.TestCase):
             self._create_complete_repo(root)
             code = main([str(root), "--format", "json", "--min-score", "100"])
             self.assertEqual(code, 0)
+
+
+    def test_extended_preserves_default_and_reports_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._create_complete_repo(root)
+            core = check_repository(root)
+            extended = check_repository(root, extended=True)
+            self.assertEqual(len(core.checks), 8)
+            self.assertEqual(core.score, 100)
+            self.assertEqual(len(extended.checks), 13)
+            self.assertEqual(extended.max_score, 125)
+            self.assertEqual(extended.percentage, 80.0)
+            self.assertTrue(all(not c.passed for c in extended.checks[8:]))
+
+    def test_extended_complete_and_empty_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._create_complete_repo(root)
+            paths = ("CHANGELOG.md", ".github/CODEOWNERS",
+                     ".github/ISSUE_TEMPLATE/bug.yml",
+                     ".github/PULL_REQUEST_TEMPLATE.md", "requirements-dev.txt")
+            for name in paths:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("example\n", encoding="utf-8")
+            report = check_repository(root, extended=True)
+            self.assertEqual(report.percentage, 100.0)
+            self.assertEqual(report.score, 125)
+            (root / "CHANGELOG.md").write_text("", encoding="utf-8")
+            self.assertEqual(check_repository(root, extended=True).percentage, 96.0)
+
+    def test_extended_issue_config_does_not_count(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            directory = root / ".github" / "ISSUE_TEMPLATE"
+            directory.mkdir(parents=True)
+            (directory / "config.yml").write_text("blank_issues_enabled: false", encoding="utf-8")
+            result = check_repository(root, extended=True)
+            self.assertFalse(next(c for c in result.checks if c.key == "issue_templates").passed)
+
+    def test_cli_invalid_threshold(self) -> None:
+        for threshold in ("NaN", "inf", "-1", "101", "invalid"):
+            with self.subTest(threshold=threshold), redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as exc:
+                    main(["--min-score", threshold])
+                self.assertEqual(exc.exception.code, 2)
+
+    def test_cli_extended_json_and_threshold(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self._create_complete_repo(Path(tmp))
+            with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()):
+                self.assertEqual(main([tmp, "--extended", "--format", "json", "--min-score", "81"]), 1)
+            self.assertEqual(json.loads(output.getvalue())["percentage"], 80.0)
+
+    def test_cli_missing_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, redirect_stderr(io.StringIO()) as error:
+            self.assertEqual(main([str(Path(tmp) / "missing")]), 2)
+            self.assertIn("Error:", error.getvalue())
 
 
 if __name__ == "__main__":
