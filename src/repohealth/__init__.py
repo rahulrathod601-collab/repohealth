@@ -3,4 +3,4 @@
 from .checker import CheckResult, HealthReport, check_repository, format_report
 
 __all__ = ["CheckResult", "HealthReport", "check_repository", "format_report"]
-__version__ = "0.1.0"
+__version__ = "0.2.0"

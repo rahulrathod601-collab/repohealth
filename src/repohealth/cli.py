@@ -3,10 +3,21 @@
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 
 from . import __version__
 from .checker import check_repository, format_report
+
+
+def _score_threshold(value: str) -> float:
+    try:
+        threshold = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("score must be a number from 0 to 100") from None
+    if not math.isfinite(threshold) or not 0 <= threshold <= 100:
+        raise argparse.ArgumentTypeError("score must be a finite number from 0 to 100")
+    return threshold
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -28,9 +39,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--min-score",
-        type=float,
+        type=_score_threshold,
         default=0.0,
         help="Fail with exit code 1 if health percentage is below this threshold.",
+    )
+    parser.add_argument(
+        "--extended", action="store_true",
+        help="Include five additional maintainer-readiness checks.",
     )
     parser.add_argument(
         "--version",
@@ -45,8 +60,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        report = check_repository(args.path)
-    except FileNotFoundError as exc:
+        report = check_repository(args.path, extended=args.extended)
+    except OSError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
 
